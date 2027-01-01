@@ -29,3 +29,15 @@ func TestRepoLink(t *testing.T) {
 		}
 	}
 }
+
+func TestTags(t *testing.T) {
+	tags := []string{"weekly.2012-03-27", "release.r60.3", "go1.9", "go1.27.5", "go1.28rc1"}
+	for _, current := range []string{"go1.27.5", "1.27.5", ""} {
+		if got := newestTag(tags, current, "go"); got != "go1.27.5" {
+			t.Errorf("newestTag(%q) = %s", current, got)
+		}
+	}
+	if hasUpdate("v7", "v7.0.1") || !hasUpdate("v4", "v7.0.1") || hasUpdate("1.27.5", "go1.27.5") {
+		t.Error("hasUpdate")
+	}
+}

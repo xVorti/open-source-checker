@@ -38,7 +38,7 @@ Everything is stored in `%AppData%\OpenSourceChecker\data.json`. The token is st
 ## Limitations
 
 - “No advisories found” does not mean a project is safe.
-- Only the 50 most recent releases are checked.
+- Only the 50 most recent releases and up to 1000 tags are checked.
 - If an advisory lists several patched version branches, only the first one is compared. Results are more precise with a package name (OSV).
 
 ## Build from source
