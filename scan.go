@@ -17,7 +17,10 @@ var client = &http.Client{Timeout: 30 * time.Second}
 
 var (
 	versionRe = regexp.MustCompile(`\d+(\.\d+)*`)
-	repoRe    = regexp.MustCompile(`^(?:https?://)?(?:www\.)?(?:github\.com/)?([\w.-]+)/([\w.-]+?)(?:\.git)?(?:[/#?].*)?$`)
+	majorRe   = regexp.MustCompile(`^v?\d+$`)
+	// pre-releases and date tags
+	skipRe = regexp.MustCompile(`(?i)(rc|alpha|beta)[.-]?\d*$|\d{4}-\d{2}-\d{2}`)
+	repoRe = regexp.MustCompile(`^(?:https?://)?(?:www\.)?(?:github\.com/)?([\w.-]+)/([\w.-]+?)(?:\.git)?(?:[/#?].*)?$`)
 )
 
 type release struct {
@@ -104,6 +107,43 @@ func trimV(version string) string {
 	return strings.TrimPrefix(version, "v")
 }
 
+// newestTag picks the highest version tag. Only tags named like the current
+// version count ("v", "go", ...), so old tags with other schemes are ignored.
+func newestTag(tags []string, current, repo string) string {
+	for _, prefix := range []string{tagPrefix(current), "", repo, "*"} {
+		best := ""
+		for _, tag := range tags {
+			if skipRe.MatchString(tag) || (prefix != "*" && tagPrefix(tag) != prefix) {
+				continue
+			}
+			if less, ok := older(best, tag); best == "" || (ok && less) {
+				best = tag
+			}
+		}
+		if best != "" {
+			return best
+		}
+	}
+	return ""
+}
+
+// tagPrefix returns the text before the number, without a leading "v".
+func tagPrefix(tag string) string {
+	if i := strings.IndexAny(tag, "0123456789"); i >= 0 {
+		return trimV(tag[:i])
+	}
+	return trimV(tag)
+}
+
+// hasUpdate also treats "v7" as up to date with "v7.0.1" and "1.2" with "go1.2".
+func hasUpdate(current, latest string) bool {
+	c, l := trimV(current), trimV(latest)
+	if majorRe.MatchString(current) {
+		return c != strings.Split(versionRe.FindString(l), ".")[0]
+	}
+	return c != l && c != strings.TrimPrefix(l, tagPrefix(latest))
+}
+
 func scan(repo, current, eco, pkg, token string) map[string]any {
 	result := map[string]any{"time": time.Now().Format("2006-01-02 15:04")}
 	errs := []string{}
@@ -145,14 +185,19 @@ func scan(repo, current, eco, pkg, token string) map[string]any {
 	if len(stable) > 0 {
 		latest = stable[0].Tag
 	} else {
-		var tags []struct{ Name string }
-		get(base+"/tags?per_page=100", &tags)
-		kind = "Tag"
-		for _, t := range tags {
-			if less, ok := older(latest, t.Name); latest == "" || (ok && less) {
-				latest = t.Name
+		var names []string
+		// big projects like Go have several hundred tags
+		for page := 1; page <= 10; page++ {
+			var tags []struct{ Name string }
+			get(fmt.Sprintf("%s/tags?per_page=100&page=%d", base, page), &tags)
+			for _, t := range tags {
+				names = append(names, t.Name)
+			}
+			if len(tags) < 100 {
+				break
 			}
 		}
+		latest, kind = newestTag(names, current, match[2]), "Tag"
 	}
 	if latest == "" {
 		var commits []struct{ Sha string }
@@ -170,7 +215,7 @@ func scan(repo, current, eco, pkg, token string) map[string]any {
 		current = latest
 		result["baseline"] = true
 	}
-	update := trimV(current) != trimV(latest)
+	update := hasUpdate(current, latest)
 	result["current"] = current
 	result["latest"] = latest
 	result["kind"] = kind
