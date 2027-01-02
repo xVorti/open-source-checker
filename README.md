@@ -50,3 +50,5 @@ For development, `OSC_DEBUG=1` prints the local address instead of opening a win
 ## License
 
 [MIT](LICENSE)
+
+https://discord.gg/z6CNA63S8Z
